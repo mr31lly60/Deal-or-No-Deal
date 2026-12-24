@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101014" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <title>Deal or No Deal — Host</title>
+
+    <style>
+      body {
+        max-width: 900px;
+        margin: auto;
+        padding: 18px max(18px, env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+        background: #101014;
+        color: #fff;
+        font: 16px system-ui;
+        -webkit-text-size-adjust: 100%;
+        touch-action: manipulation;
+      }
+
+      h1 {
+        margin: 8px 0;
+        color: #efc45e;
+        letter-spacing: 2px;
+      }
+
+      h2 {
+        color: #efc45e;
+        font-size: 17px;
+      }
+
+      section {
+        margin: 12px 0;
+        padding: 15px;
+        border: 1px solid #383840;
+        border-radius: 14px;
+        background: #202027;
+      }
+
+      button,
+      input,
+      select {
+        padding: 12px;
+        border: 1px solid #666;
+        border-radius: 9px;
+        background: #303039;
+        color: #fff;
+        font: inherit;
+      }
+
+      button {
+        cursor: pointer;
+      }
+
+      button:active {
+        background: #a17c26;
+      }
+
+      button:disabled {
+        opacity: 0.35;
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 8px;
+      }
+
+      .prize {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 5px 0;
+      }
+
+      .prize button {
+        flex: 1;
+        text-align: left;
+      }
+
+      .prize input {
+        width: 65px;
+      }
+
+      .gone button {
+        text-decoration: line-through;
+        opacity: 0.35;
+      }
+
+      .case {
+        font-size: 22px;
+        font-weight: bold;
+      }
+
+      .held {
+        background: #92701e;
+      }
+
+      .opened {
+        opacity: 0.3;
+      }
+
+      .gold {
+        background: #efc45e;
+        color: #17120a;
+        font-weight: bold;
+      }
+
+      .big {
+        color: #efc45e;
+        font-size: 42px;
+        font-weight: bold;
+      }
+
+      small {
+        color: #bbb;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .sound-button {
+        min-height: 58px;
+      }
+
+      .sound-button.playing {
+        border-color: #efc45e;
+        background: #92701e;
+        box-shadow: 0 0 12px rgba(239, 196, 94, 0.55);
+      }
+
+      .sound-button.missing {
+        border-style: dashed;
+        opacity: 0.55;
+      }
+
+      .sound-status {
+        min-height: 22px;
+        color: #ddd;
+      }
+    </style>
+  </head>
+
+  <body>
+    <h1>DEAL OR NO DEAL</h1>
+    <small>Christmas edition · Host console</small>
+
+    <section>
+      <h2 id="status"></h2>
+      <div id="cases" class="grid"></div>
+      <p id="instruction"></p>
+      <div class="row">
+        <button onclick="undo()">Undo last action</button>
+        <button onclick="resetGame()">New game</button>
+        <div id="final-choice" class="row"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Prize board</h2>
+      <small>
+        Select an opened case above, then tap its revealed prize. Edit dollar
+        values for non-cash prizes before playing.
+      </small>
+      <div id="prizes"></div>
+    </section>
+
+    <section>
+      <h2>Banker's offer</h2>
+      <div id="offer" class="big">—</div>
+      <p id="stats"></p>
+
+      <label>
+        Banker style
+        <select id="style" onchange="render()">
+          <option value=".8" selected>Tough</option>
+          <option value="1">Normal</option>
+          <option value="1.2">Generous</option>
+        </select>
+      </label>
+
+      <p>
+        <button class="gold" onclick="makeOffer()">
+          ☎ Banker calls / calculate
+        </button>
+      </p>
+
+      <label>
+        Override offer $
+        <input
+          id="override"
+          type="number"
+          min="0"
+          step="1"
+          placeholder="Optional"
+          style="width: 100px"
+        />
+      </label>
+
+      <p class="row">
+        <button onclick="decision(true)">✓ DEAL</button>
+        <button onclick="decision(false)">✕ NO DEAL</button>
+      </p>
+    </section>
+
+    <section>
+      <h2>Soundboard</h2>
+      <div class="grid" id="sounds"></div>
+      <p>
+        <button class="gold" onclick="stopAllAudio()">■ Stop All Audio</button>
+        <label>
+          Volume
+          <input
+            id="vol"
+            type="range"
+            min="0"
+            max="1"
+            step=".05"
+            value=".5"
+          />
+        </label>
+      </p>
+      <p id="sound-status" class="sound-status" role="status" aria-live="polite"></p>
+      <small>Keyboard shortcuts: 1–7 for sounds, Space for Stop All Audio.</small>
+    </section>
+
+    <script>
+      const names = [
+        "$100 Amazon gift card",
+        "$50 Kelley Sq. Pub gift card",
+        "$25 Floramo’s gift card",
+        "$20 scratch ticket",
+        "4-pack of IPAs",
+        "2 AMC movie tickets",
+        "$15 Dunkin gift card",
+        "Basket of snacks",
+        "$5 scratch ticket",
+        "$5 Dunkin gift card",
+        "Christmas socks",
+        "$2 scratch ticket",
+      ];
+
+      let values = [
+        100,
+        50,
+        25,
+        20,
+        16,
+        15.5,
+        15,
+        10,
+        5,
+        5,
+        3,
+        2,
+      ];
+
+      let schedule = [4, 3, 2, 1];
+      let s;
+      let history = [];
+      let ctx;
+      let active = [];
+      const GAME_STORAGE_KEY = "deal-or-no-deal-game-v1";
+      const SETTINGS_STORAGE_KEY = "deal-or-no-deal-settings-v1";
+
+      function fresh() {
+        return {
+          held: 0,
+          opened: [],
+          removed: [],
+          pending: 0,
+          round: 0,
+          count: 0,
+          offer: null,
+          waiting: false,
+          finished: false,
+          finalChoicePending: false,
+          message: "",
+        };
+      }
+
+      function persistGame() {
+        try {
+          localStorage.setItem(
+            GAME_STORAGE_KEY,
+            JSON.stringify({ state: s, values, history }),
+          );
+        } catch (error) {
+          // The game remains usable if browser storage is unavailable.
+        }
+      }
+
+      function restoreGame() {
+        try {
+          const saved = JSON.parse(
+            localStorage.getItem(GAME_STORAGE_KEY),
+          );
+          if (!saved) return;
+          if (saved.state) s = saved.state;
+          if (
+            Array.isArray(saved.values) &&
+            saved.values.length === values.length
+          ) {
+            values = saved.values;
+          }
+          if (Array.isArray(saved.history)) history = saved.history;
+        } catch (error) {
+          s = fresh();
+        }
+      }
+
+      s = fresh();
+      restoreGame();
+
+      function save() {
+        history.push(JSON.stringify(s));
+        persistGame();
+      }
+
+      function undo() {
+        if (history.length) {
+          s = JSON.parse(history.pop());
+          persistGame();
+          render();
+        }
+      }
+
+      function resetGame() {
+        if (confirm("Start a new game?")) {
+          s = fresh();
+          history = [];
+          persistGame();
+          document.getElementById("override").value = "";
+          render();
+        }
+      }
+
+      function pick(n) {
+        if (
+          s.finished ||
+          s.finalChoicePending ||
+          s.waiting ||
+          s.opened.includes(n) ||
+          s.held === n
+        ) {
+          return;
+        }
+
+        if (s.pending === n) {
+          s.pending = 0;
+          render();
+          return;
+        }
+
+        if (!s.held) {
+          save();
+          s.held = n;
+        } else if (s.count < schedule[s.round]) {
+          s.pending = n;
+        }
+
+        render();
+      }
+
+      function eliminate(i) {
+        if (!s.pending || s.removed.includes(i) || s.finished) {
+          return;
+        }
+
+        save();
+        s.opened.push(s.pending);
+        s.removed.push(i);
+        s.pending = 0;
+        s.count++;
+
+        if (s.count >= schedule[s.round]) {
+          s.waiting = true;
+        }
+
+        render();
+      }
+
+      function remaining() {
+        return values.filter((value, i) => !s.removed.includes(i));
+      }
+
+      function calc() {
+        const remainingValues = remaining();
+        const expectedValue =
+          remainingValues.reduce((total, value) => total + value, 0) /
+          remainingValues.length;
+        const multipliers = [0.45, 0.58, 0.7, 0.82, 0.9, 1];
+
+        return Math.min(
+          Math.max(...remainingValues),
+          Math.max(
+            1,
+            Math.round(
+              expectedValue *
+                multipliers[Math.min(s.round, 5)] *
+                Number(document.getElementById("style").value),
+            ),
+          ),
+        );
+      }
+
+      function makeOffer() {
+        if (!s.waiting || s.finished) {
+          alert("Finish the current round first.");
+          return;
+        }
+
+        save();
+        s.offer = calc();
+        document.getElementById("override").value = "";
+        playAudio("banker_phone");
+        render();
+      }
+
+      function decision(deal) {
+        if (s.offer === null || !s.waiting || s.finished) {
+          alert("Calculate the banker offer first.");
+          return;
+        }
+        if (s.finalChoicePending) {
+          alert("Choose to keep or swap the case first.");
+          return;
+        }
+
+        save();
+        const override = document.getElementById("override").value;
+        const amount =
+          override === "" ? s.offer : Number(override);
+        playAudio("deal_no_deal");
+
+        if (deal) {
+          s.finished = true;
+          s.message = "DEAL! Banker pays $" + amount;
+        } else if (s.round === schedule.length - 1) {
+          s.finalChoicePending = true;
+          s.waiting = false;
+          s.offer = null;
+          s.message = "";
+        } else {
+          s.round++;
+          s.count = 0;
+          s.offer = null;
+          s.waiting = false;
+        }
+
+        document.getElementById("override").value = "";
+        render();
+      }
+
+      function chooseFinalCase(swap) {
+        if (!s.finalChoicePending) return;
+
+        save();
+        if (swap) {
+          const alternateCase = Array.from(
+            { length: 12 },
+            (_, i) => i + 1,
+          ).find(
+            (n) => n !== s.held && !s.opened.includes(n),
+          );
+          if (alternateCase) s.held = alternateCase;
+        }
+
+        s.finalChoicePending = false;
+        s.finished = true;
+        s.message =
+          (swap ? "SWAP" : "KEEP") +
+          "! Final case #" +
+          s.held +
+          " is selected.";
+        render();
+      }
+
+      function render() {
+        persistGame();
+        document.getElementById("status").textContent = s.finalChoicePending
+          ? "Final choice · Keep or swap"
+          : s.finished
+            ? s.message
+            : !s.held
+              ? "Choose contestant’s case"
+              : "Round " + (s.round + 1) + " · Keep case #" + s.held;
+
+        document.getElementById("instruction").textContent =
+          s.finalChoicePending
+            ? "Choose whether to keep your original case or swap for the remaining case."
+            : s.finished
+              ? "Reveal the remaining physical cases."
+              : !s.held
+                ? "Tap the case the contestant wants to keep."
+                : s.waiting
+                  ? "Round complete — call the banker."
+                  : s.pending
+                    ? "Reveal case #" +
+                      s.pending +
+                      " and tap its prize below."
+                    : "Open " +
+                      (schedule[s.round] - s.count) +
+                      " more case(s).";
+
+        document.getElementById("final-choice").innerHTML =
+          s.finalChoicePending
+            ? `
+              <button class="gold" onclick="chooseFinalCase(false)">Keep case #${s.held}</button>
+              <button class="gold" onclick="chooseFinalCase(true)">
+                Swap case
+              </button>
+            `
+            : "";
+
+        document.getElementById("cases").innerHTML = Array.from(
+          { length: 12 },
+          (_, i) => {
+            const n = i + 1;
+            const stateClass =
+              s.held === n
+                ? "held"
+                : s.opened.includes(n)
+                  ? "opened"
+                  : s.pending === n
+                    ? "gold"
+                    : "";
+
+            return `
+              <button
+                class="case ${stateClass}"
+                onclick="pick(${n})"
+                ${s.opened.includes(n) || s.held === n ? "disabled" : ""}
+              >
+                ${n}${s.held === n ? " 🔒" : ""}
+              </button>
+            `;
+          },
+        ).join("");
+
+        document.getElementById("prizes").innerHTML = names
+          .map((name, i) => {
+            return `
+              <div class="prize ${s.removed.includes(i) ? "gone" : ""}">
+                <button
+                  onclick="eliminate(${i})"
+                  ${s.removed.includes(i) ? "disabled" : ""}
+                >
+                  ${name}
+                </button>
+                <input
+                  aria-label="Prize value"
+                  type="number"
+                  min="0"
+                  value="${values[i]}"
+                  onchange="values[${i}]=Math.max(0, Number(this.value) || 0); render()"
+                  ${s.held ? "disabled" : ""}
+                />
+              </div>
+            `;
+          })
+          .join("");
+
+        const remainingValues = remaining();
+        document.getElementById("stats").textContent =
+          remainingValues.length +
+          " prizes left · Expected value $" +
+          (
+            remainingValues.reduce((total, value) => total + value, 0) /
+            remainingValues.length
+          ).toFixed(2) +
+          " · Suggested $" +
+          calc();
+
+        document.getElementById("offer").textContent =
+          s.offer === null ? "—" : "$" + s.offer;
+      }
+
+      const AUDIO_CONFIG = {
+        basePath: "assets/sounds/",
+        masterVolume: 0.5,
+        sounds: [
+          { id: "theme", label: "Opening Theme", file: "theme.mp3", fallbackFile: "theme.wav", loop: false, shortcut: "1" },
+          { id: "suspense", label: "Suspense Music", file: "suspense.mp3", fallbackFile: "suspense.wav", loop: false, shortcut: "2" },
+          { id: "case_reveal", label: "Case Reveal", file: "case_reveal.mp3", loop: false, shortcut: "3" },
+          { id: "banker_phone", label: "Banker Phone", file: "banker_phone.mp3", fallbackFile: "banker_phone.wav", loop: false, shortcut: "4" },
+          { id: "banker_offer", label: "Banker Offer", file: "banker_offer.mp3", loop: false, shortcut: "5" },
+          { id: "deal_no_deal", label: "Deal/No Deal", file: "deal_no_deal.mp3", fallbackFile: "deal_no_deal.wav", loop: false, shortcut: "6" },
+          { id: "victory", label: "Victory", file: "victory.mp3", loop: false, shortcut: "7" },
+        ],
+      };
+
+      const audioPlayers = new Map();
+
+      function setSoundStatus(message) {
+        document.getElementById("sound-status").textContent = message;
+      }
+
+      function applyMasterVolume() {
+        const volume = Number(document.getElementById("vol").value);
+        audioPlayers.forEach((audio) => {
+          audio.volume = volume;
+        });
+        try {
+          localStorage.setItem(
+            SETTINGS_STORAGE_KEY,
+            JSON.stringify({ volume }),
+          );
+        } catch (error) {
+          // Volume remains active for this session.
+        }
+      }
+
+      function markMissing(id) {
+        const button = document.querySelector(`[data-sound-id="${id}"]`);
+        if (button) {
+          button.classList.add("missing");
+          button.title = "Audio file missing";
+        }
+      }
+
+      function updateButtonState(id) {
+        const audio = audioPlayers.get(id);
+        const button = document.querySelector(`[data-sound-id="${id}"]`);
+        if (!button) return;
+
+        const playing = Boolean(audio && !audio.paused);
+        button.classList.toggle("playing", playing);
+        button.setAttribute("aria-pressed", playing ? "true" : "false");
+        button.textContent =
+          `${AUDIO_CONFIG.sounds.find((sound) => sound.id === id).shortcut} · ` +
+          `${AUDIO_CONFIG.sounds.find((sound) => sound.id === id).label}`;
+      }
+
+      function stopAudio(id) {
+        const audio = audioPlayers.get(id);
+        if (!audio) return;
+
+        audio.pause();
+        audio.currentTime = 0;
+        updateButtonState(id);
+      }
+
+      function playAudio(id) {
+        const sound = AUDIO_CONFIG.sounds.find((item) => item.id === id);
+        const audio = audioPlayers.get(id);
+        if (!sound || !audio) return;
+
+        if (!audio.paused) {
+          stopAudio(id);
+          setSoundStatus(`${sound.label} stopped.`);
+          return;
+        }
+
+        audio.loop = sound.loop;
+        audio.volume = Number(document.getElementById("vol").value);
+
+        if (!audio.paused) {
+          audio.pause();
+        }
+
+        audio.currentTime = 0;
+        const playback = audio.play();
+
+        if (playback) {
+          playback
+            .then(() => {
+              updateButtonState(id);
+              setSoundStatus(
+                `${sound.label} played.`,
+              );
+            })
+            .catch(() => {
+              markMissing(id);
+              setSoundStatus(
+                `Unable to play ${sound.file}. Place the audio file in assets/sounds/.`,
+              );
+            });
+        }
+      }
+
+      function stopAllAudio() {
+        audioPlayers.forEach((audio, id) => {
+          audio.pause();
+          audio.currentTime = 0;
+          updateButtonState(id);
+        });
+        setSoundStatus("All audio stopped.");
+      }
+
+      function initializeAudio() {
+        const soundContainer = document.getElementById("sounds");
+        const volumeControl = document.getElementById("vol");
+
+        try {
+          const settings = JSON.parse(
+            localStorage.getItem(SETTINGS_STORAGE_KEY),
+          );
+          if (settings && Number.isFinite(settings.volume)) {
+            volumeControl.value = String(settings.volume);
+          }
+        } catch (error) {
+          // Use the default volume.
+        }
+
+        document.addEventListener(
+          "pointerdown",
+          () => {
+            audioPlayers.forEach((audio) => {
+              if (audio.paused) {
+                audio.load();
+              }
+            });
+          },
+          { once: true, passive: true },
+        );
+
+        soundContainer.innerHTML = AUDIO_CONFIG.sounds
+          .map((sound) => {
+            return `
+              <button
+                class="sound-button"
+                data-sound-id="${sound.id}"
+                onclick="playAudio('${sound.id}')"
+                aria-pressed="false"
+                title="${sound.file}"
+              >
+                ${sound.shortcut} · ${sound.label}
+              </button>
+            `;
+          })
+          .join("");
+
+        AUDIO_CONFIG.sounds.forEach((sound) => {
+          const preferredFile =
+            window.location.protocol === "file:" && sound.fallbackFile
+              ? sound.fallbackFile
+              : sound.file;
+          const audio = new Audio(
+            AUDIO_CONFIG.basePath + preferredFile,
+          );
+          let usingFallback = false;
+          audio.preload = "auto";
+          audio.loop = sound.loop;
+          audio.volume = Number(document.getElementById("vol").value);
+
+          audio.addEventListener("play", () => updateButtonState(sound.id));
+          audio.addEventListener("pause", () => updateButtonState(sound.id));
+          audio.addEventListener("ended", () => updateButtonState(sound.id));
+          audio.addEventListener("error", () => {
+            if (sound.fallbackFile && !usingFallback) {
+              usingFallback = true;
+              audio.src =
+                AUDIO_CONFIG.basePath + sound.fallbackFile;
+              audio.load();
+            } else {
+              markMissing(sound.id);
+            }
+          });
+
+          audioPlayers.set(sound.id, audio);
+          audio.load();
+        });
+
+        volumeControl.addEventListener("input", applyMasterVolume);
+
+        document.addEventListener("keydown", (event) => {
+          if (
+            event.target instanceof HTMLInputElement ||
+            event.target instanceof HTMLSelectElement
+          ) {
+            return;
+          }
+
+          if (event.code === "Space") {
+            event.preventDefault();
+            stopAllAudio();
+            return;
+          }
+
+          const sound = AUDIO_CONFIG.sounds.find(
+            (item) => item.shortcut === event.key,
+          );
+          if (sound) {
+            event.preventDefault();
+            playAudio(sound.id);
+          }
+        });
+      }
+
+      initializeAudio();
+
+      render();
+    </script>
+  </body>
+</html>
